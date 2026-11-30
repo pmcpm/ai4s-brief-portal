@@ -1,0 +1,90 @@
+\documentclass[a4paper,12pt,fontset=fandol]{ctexart}
+
+% ==================== 宏包引入 ====================
+\usepackage[left=2.5cm, right=2.5cm, top=3cm, bottom=3cm]{geometry} % 页面边距
+\usepackage{graphicx}       % 插入图片
+\usepackage{xcolor}         % 颜色支持
+\usepackage{enumitem}       % 列表格式化
+\usepackage{tocloft}        % 高级目录格式控制
+\usepackage[colorlinks=true, linkcolor=black, anchorcolor=black, citecolor=black]{hyperref}
+\usepackage{fancyhdr}       % 页眉页脚控制
+\usepackage{caption}        % 图表标题控制
+\usepackage{xurl}           % 长链接自动换行
+\usepackage{needspace}      % 避免标题与后续内容跨页
+\hypersetup{urlcolor=black, breaklinks=true}
+\urlstyle{rm} % 链接使用正文西文字体，并保留可点击超链接
+\setlength{\emergencystretch}{3em} % 仅在长英文或长链接无法正常断行时启用
+
+% 全局设置靠左对齐章节标题
+\ctexset{section={format={\Large\bfseries\raggedright}}}
+
+% ==================== 颜色与字体定义 ====================
+% 定义封面标题的红色
+\definecolor{TitleRed}{RGB}{210, 30, 30}
+
+% 设置西文主字体为 Times New Roman
+\setmainfont{Latin Modern Roman}
+
+% 定义并引入特定中文字体
+\setCJKfamilyfont{hwxk}[AutoFakeBold=true]{FandolKai-Regular.otf}
+\newcommand{\hwxk}{\CJKfamily{hwxk}}
+
+\setCJKfamilyfont{msyh}[AutoFakeBold=true]{FandolHei-Regular.otf}
+\newcommand{\msyh}{\CJKfamily{msyh}}
+
+\setCJKfamilyfont{fzxbs}{FandolSong-Regular.otf}
+\newcommand{\fzxbs}{\CJKfamily{fzxbs}}
+
+\setCJKfamilyfont{hwzs}[AutoFakeBold=2]{FandolSong-Regular.otf}
+\newcommand{\hwzs}{\CJKfamily{hwzs}}
+
+% 圈号数字使用包含完整字形的符号字体，避免显示为方块
+\newcommand{\circlenumber}[1]{\textcircled{#1}}
+
+% 定义9.5号黑体供题注使用（9.5pt，行距11.4pt）
+\DeclareCaptionFont{heiti95}{\heiti\fontsize{9.5pt}{11.4pt}\selectfont}
+\captionsetup[figure]{font=heiti95, labelsep=space, name=图}
+
+% ==================== 目录样式定制 ====================
+% 目录标题格式：居中，黑体，字号缩小(\Large)但比下面目录大(\large)并加空格
+\renewcommand{\contentsname}{目\quad 录}
+\renewcommand{\cfttoctitlefont}{\hfill\Large\heiti\bfseries}
+\renewcommand{\cftaftertoctitle}{\hfill\mbox{}}
+\tocloftpagestyle{empty} % 确保目录页不显示页码
+
+% 一级目录（Section）格式：黑体，带引导点
+\renewcommand{\cftsecfont}{\heiti\large}       % 字体为黑体
+\renewcommand{\cftsecpagefont}{\heiti\large}   % 页码为黑体
+\renewcommand{\cftsecdotsep}{\cftdotsep}       % 强制一级目录显示引导点
+
+% 二级目录（Subsection）格式：宋体，缩进调整
+\renewcommand{\cftsubsecfont}{\songti\normalsize\sloppy\emergencystretch=3em}
+\renewcommand{\cftsubsecpagefont}{\songti\normalsize}
+\setlength{\cftsubsecnumwidth}{0pt} % 如果手动写编号，则去掉默认的编号占位宽度
+
+% ==================== 页面与小标题样式设置 ====================
+% 自定义小标题命令（自动编号，悬挂缩进，中文宋体）
+\newcounter{mysubsec}
+\newcommand{\customsubsec}[1]{%
+    \Needspace{8\baselineskip}%
+    \addtocontents{toc}{\protect\Needspace{3\baselineskip}}%
+    \par\vspace{1.5ex}\noindent
+    \stepcounter{mysubsec}%
+    \addcontentsline{toc}{subsection}{\arabic{mysubsec}. #1}%
+    {% Keep the hanging indent local to the heading paragraph. If these
+      % assignments escape the group, the first body paragraph inherits them.
+      \settowidth{\hangindent}{\hwzs\large\bfseries \arabic{mysubsec}.\quad}%
+      \hangafter=1%
+      \hwzs\large\bfseries\emergencystretch=3em\relax \arabic{mysubsec}.\quad #1\par
+    }\vspace{1ex}%
+}
+
+% 页眉页脚设置
+\fancypagestyle{main}{
+    \fancyhf{} % 清空页眉页脚
+    \renewcommand{\headrulewidth}{0pt} % 删除页眉线
+    \cfoot{\thepage} % 页码在页脚居中
+}
+
+% ==================== 正文开始 ====================
+\begin{document}
