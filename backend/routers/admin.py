@@ -16,6 +16,7 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import settings
@@ -39,6 +40,7 @@ from ..services.embeddings import backfill_embeddings, embedding_status, ensure_
 from ..services.image_caption import generate_image_caption
 from ..services.text_format import normalize_body_content
 from ..services.word_overview import parse_word_overview, word_import_preview, verify_word_issue
+from ..services.pdf_import import parse_pdf, pdf_import_preview
 from ..services.docx_history import parse_docx, _normal_title
 from ..services.model_config import (RuntimeModelConfig, SLOTS, invalidate_model_config_cache,
                                      embedding_config, public_config, test_config, valid_model_endpoint)
@@ -151,9 +153,37 @@ def all_issues(_: dict = Depends(require_admin), db: Session = Depends(get_db)):
         row = issue_summary(issue)
         row["pending_count"] = db.scalar(select(func.count(BriefItem.id)).where(BriefItem.issue_id == issue.id, BriefItem.category == "待分类", BriefItem.is_active.is_(True), BriefItem.manual_deleted.is_(False))) or 0
         row["item_count"] = db.scalar(select(func.count(BriefItem.id)).where(BriefItem.issue_id == issue.id, BriefItem.is_active.is_(True), BriefItem.manual_deleted.is_(False))) or 0
-        row["dedup_pending_count"] = db.scalar(select(func.count(DedupGroup.id)).where(DedupGroup.issue_id == issue.id, DedupGroup.status == "pending")) or 0
+        row["dedup_pending_count"] = db.scalar(select(func.count(DedupGroup.id)).where(
+            DedupGroup.issue_id == issue.id, DedupGroup.status == "pending", DedupGroup.confidence >= 0.9
+        )) or 0
         result.append(row)
     return {"items": result}
+
+
+@router.post("/issues", status_code=201)
+def create_draft_issue(
+    body: ImportIssueIn, _: dict = Depends(require_admin), db: Session = Depends(get_db),
+):
+    try:
+        validate_month_period(body.issue_number, body.period_start, body.period_end)
+        if body.period_start > body.period_end or body.source_start > body.source_end:
+            raise ValueError("开始日期不能晚于结束日期")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    issue = Issue(
+        number=body.issue_number, period_start=body.period_start, period_end=body.period_end,
+        source_start=body.source_start, source_end=body.source_end, status="draft",
+        source_kind="manual",
+    )
+    db.add(issue)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if db.scalar(select(Issue.id).where(Issue.number == body.issue_number)) is not None:
+            raise HTTPException(409, "期次已存在，请从期次审核选择") from exc
+        raise
+    return issue_summary(issue)
 
 
 @router.get("/issues/{number}")
@@ -546,8 +576,9 @@ def write_wechat_to_feishu(batch_id: int, body: WechatWriteIn, run_postprocess: 
                 "动态标题": row.generated_title,
                 "动态内容": row.generated_content,
                 "信息来源": {"text": f"微信公众号“{row.mp_name}”", "link": row.source_url},
-                "供稿人姓名": "王嘉泽",
             }
+            if settings.feishu_wechat_contributor:
+                fields["供稿人姓名"] = settings.feishu_wechat_contributor
             if not row.feishu_record_id:
                 prior = db.scalar(select(WechatImportCandidate).where(
                     WechatImportCandidate.canonical_url == row.canonical_url,
@@ -575,7 +606,7 @@ def write_wechat_to_feishu(batch_id: int, body: WechatWriteIn, run_postprocess: 
                           classification_source="feishu", source_kind="wechat",
                           title=row.generated_title, content=row.generated_content,
                           source_name=f"微信公众号“{row.mp_name}”", source_url=row.source_url,
-                          contributor="王嘉泽",
+                          contributor=settings.feishu_wechat_contributor,
                           submitted_at=submitted, is_active=True, manual_deleted=False)
             if not item:
                 item = BriefItem(feishu_record_id=row.feishu_record_id, **values)
@@ -657,20 +688,32 @@ def finalize_wechat_feishu(batch_id: int, background: BackgroundTasks,
 
 
 @router.get("/issues/{number}/dedup-groups")
-def dedup_groups(number: int, offset: int = 0, limit: int = 20, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
+def dedup_groups(number: int, offset: int = 0, limit: int = 20, include_low: bool = False,
+                 _: dict = Depends(require_admin), db: Session = Depends(get_db)):
     issue = db.scalar(select(Issue).where(Issue.number == number))
     if not issue:
         raise HTTPException(404, "期次不存在")
     if offset < 0 or limit < 1 or limit > 100:
         raise HTTPException(422, '分页参数无效')
-    condition = or_(DedupGroup.confidence > 0.85, DedupGroup.decision_method == 'manual_required',
-                    (DedupGroup.decision_method == 'incomplete_scan') & (DedupGroup.status == 'pending'))
-    total = db.scalar(select(func.count(DedupGroup.id)).where(DedupGroup.issue_id == issue.id, condition)) or 0
+    high_condition = or_(
+        DedupGroup.confidence >= 0.9,
+        (DedupGroup.decision_method == 'incomplete_scan') & (DedupGroup.status == 'pending'),
+    )
+    all_condition = or_(
+        DedupGroup.confidence > 0.85,
+        DedupGroup.decision_method == 'manual_required',
+        (DedupGroup.decision_method == 'incomplete_scan') & (DedupGroup.status == 'pending'),
+    )
+    high_total = db.scalar(select(func.count(DedupGroup.id)).where(DedupGroup.issue_id == issue.id, high_condition)) or 0
+    all_total = db.scalar(select(func.count(DedupGroup.id)).where(DedupGroup.issue_id == issue.id, all_condition)) or 0
+    low_count = max(0, all_total - high_total)
+    condition = all_condition if include_low else high_condition
+    total = all_total if include_low else high_total
     groups = db.scalars(select(DedupGroup).options(
         selectinload(DedupGroup.members).selectinload(DedupMember.item)
     ).where(DedupGroup.issue_id == issue.id, condition)
       .order_by(DedupGroup.confidence.desc(), DedupGroup.id).offset(offset).limit(limit)).all()
-    return {"total": total, "items": [{
+    return {"total": total, "high_total": high_total, "low_count": low_count, "items": [{
         "id": group.id, "status": group.status, "master_item_id": group.master_item_id,
         "final_category": group.final_category, "decision_method": group.decision_method,
         "confidence": group.confidence, "evidence_codes": group.evidence_codes,
@@ -964,6 +1007,147 @@ async def word_apply_file(number: int, background: BackgroundTasks, file: Upload
     return {'ok': True, 'added_count': len(added), 'item_ids': ids}
 
 
+MAX_PDF_IMPORT_SIZE = 50 * 1024 * 1024
+
+
+@router.post("/issues/{number}/pdf-preview")
+async def pdf_preview(number: int, file: UploadFile = File(...),
+                      _: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    issue = get_issue(db, number)
+    if Path(file.filename or "").suffix.lower() != ".pdf":
+        raise HTTPException(422, '请选择 PDF 文件')
+    raw = await file.read(MAX_PDF_IMPORT_SIZE + 1)
+    if len(raw) > MAX_PDF_IMPORT_SIZE:
+        raise HTTPException(413, 'PDF 文件不能超过 50MB')
+    items = _overview_items(db, issue)
+    reserved = list(db.scalars(select(BriefItem).where(
+        BriefItem.issue_id == issue.id,
+        or_(BriefItem.is_active.is_(False), BriefItem.manual_deleted.is_(True)),
+    )))
+    try:
+        result = await run_in_threadpool(
+            pdf_import_preview, raw, number, items, set(category_key_map(db, issue)), reserved
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(422, f'无法解析 PDF：{type(exc).__name__}') from exc
+    result['previous_overview'] = issue.overview or ''
+    result['previous_item_ids'] = list(db.scalars(select(IssueHighlight.item_id).where(
+        IssueHighlight.issue_id == issue.id).order_by(IssueHighlight.position)))
+    return result
+
+
+@router.post('/issues/{number}/pdf-apply-file')
+async def pdf_apply_file(number: int, background: BackgroundTasks, file: UploadFile = File(...),
+                         payload: str = Form(...), _: dict = Depends(require_admin),
+                         db: Session = Depends(get_db)):
+    try:
+        body = WordImportApplyIn.model_validate_json(payload)
+    except ValueError as exc:
+        raise HTTPException(422, '导入参数无效') from exc
+    if Path(file.filename or "").suffix.lower() != ".pdf":
+        raise HTTPException(422, '请选择 PDF 文件')
+    raw = await file.read(MAX_PDF_IMPORT_SIZE + 1)
+    if len(raw) > MAX_PDF_IMPORT_SIZE:
+        raise HTTPException(413, 'PDF 文件不能超过 50MB')
+    if hashlib.sha256(raw).hexdigest() != body.document_sha256:
+        raise HTTPException(409, 'PDF 文件与预览不一致，请重新预览')
+    try:
+        parsed = await run_in_threadpool(parse_pdf, Path('uploaded.pdf'), raw=raw, issue_number=number)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(422, f'无法解析 PDF：{type(exc).__name__}') from exc
+    issue = db.scalar(select(Issue).where(Issue.number == number).with_for_update())
+    if not issue:
+        raise HTTPException(404, '期次不存在')
+    existing = list(db.scalars(select(IssueHighlight.item_id).where(
+        IssueHighlight.issue_id == issue.id).order_by(IssueHighlight.position)))
+    if (issue.overview or '') != body.previous_overview or existing != body.previous_item_ids:
+        raise HTTPException(409, '期次内容已变化，请重新预览 PDF')
+    if not body.overview.strip() or len(set(body.item_ids)) != len(body.item_ids):
+        raise HTTPException(422, '概述不能为空，要目不能重复')
+    indexes = body.new_indexes
+    if len(set(indexes)) != len(indexes) or any(i < 0 or i >= len(parsed.items) for i in indexes):
+        raise HTTPException(422, '新增条目选择无效')
+    keys = category_key_map(db, issue)
+    all_items = list(db.scalars(select(BriefItem).where(BriefItem.issue_id == issue.id)))
+    known_titles = {_normal_title(item.title) for item in all_items}
+    proposed_titles = [_normal_title(parsed.items[i].title) for i in indexes]
+    if len(set(proposed_titles)) != len(proposed_titles) or any(not t or t in known_titles for t in proposed_titles):
+        raise HTTPException(409, '所选条目已存在或存在重复标题，请重新预览')
+    if any(parsed.items[i].category not in keys for i in indexes):
+        raise HTTPException(422, 'PDF 栏目与本期栏目不匹配，请先检查栏目配置')
+    active_ids = {item.id for item in all_items if item.is_active and not item.manual_deleted}
+    if any((item_id > 0 and item_id not in active_ids) or
+           (item_id <= 0 and -item_id - 1 not in indexes) for item_id in body.item_ids):
+        raise HTTPException(422, '要目包含无效或未选择新增的条目')
+    created_paths = []
+    commit_started = False
+    try:
+        added = {}
+        attachment_root = settings.attachments_dir.resolve()
+        issue_dir = (attachment_root / str(issue.number)).resolve()
+        if attachment_root not in issue_dir.parents:
+            raise ValueError('附件目录越界')
+        for index in indexes:
+            row = parsed.items[index]
+            item = BriefItem(
+                issue_id=issue.id, feishu_record_id=f'pdf-{uuid.uuid4().hex}',
+                source_kind='pdf', classification_source='pdf', category=row.category,
+                category_key=keys[row.category], title=row.title, content=row.content,
+                source_name=row.source_name[:500], source_url=row.source_url, contributor=row.contributor[:255],
+                patent_source=row.patent_source[:255], patent_number=row.patent_number[:255],
+                paper_venue=row.paper_venue,
+                submitted_at=datetime.combine(issue.period_start, time.min) + timedelta(seconds=index),
+            )
+            db.add(item)
+            db.flush()
+            added[index] = item.id
+            for picture in row.images:
+                ext = Path(picture.filename).suffix.lower()
+                mime = mimetypes.guess_type(picture.filename)[0] or ''
+                if ext not in {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'} or not mime.startswith('image/'):
+                    continue
+                if len(picture.data) > MAX_ATTACHMENT_SIZE:
+                    continue
+                issue_dir.mkdir(parents=True, exist_ok=True)
+                target = issue_dir / (uuid.uuid4().hex + ext)
+                with target.open('xb') as stream:
+                    created_paths.append(target)
+                    stream.write(picture.data)
+                db.add(Attachment(
+                    item_id=item.id, file_token=f'pdf-{uuid.uuid4().hex}',
+                    filename=Path(picture.filename).name, local_path=str(target),
+                    sha256=hashlib.sha256(picture.data).hexdigest(), mime_type=mime, caption=picture.caption,
+                ))
+        ids = [item_id if item_id > 0 else added[-item_id - 1] for item_id in body.item_ids]
+        if len(set(ids)) != len(ids):
+            raise ValueError('要目不能重复')
+        db.query(IssueHighlight).filter(IssueHighlight.issue_id == issue.id).delete()
+        db.flush()
+        for position, item_id in enumerate(ids, 1):
+            db.add(IssueHighlight(issue_id=issue.id, item_id=item_id, position=position))
+        issue.overview = body.overview
+        issue.overview_source = 'manual'
+        issue.overview_generation_error = ''
+        commit_started = True
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        if not commit_started:
+            for target in created_paths:
+                try:
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        raise HTTPException(422, 'PDF 保存失败，请检查所选条目及附件') from exc
+    if added:
+        background.add_task(_index_word_items, list(added.values()))
+    return {'ok': True, 'added_count': len(added), 'item_ids': ids}
+
+
 @router.post("/issues/{number}/overview/generate")
 def generate_overview_endpoint(number: int, background: BackgroundTasks,
                                _: dict = Depends(require_admin), db: Session = Depends(get_db)):
@@ -1192,7 +1376,7 @@ def publish_issue(number: int, force: bool = False, _: dict = Depends(require_ad
     if pending:
         raise HTTPException(409, f"仍有 {pending} 条待分类记录")
     dedup_pending = db.scalar(select(func.count(DedupGroup.id)).where(
-        DedupGroup.issue_id == issue.id, DedupGroup.status == "pending")) or 0
+        DedupGroup.issue_id == issue.id, DedupGroup.status == "pending", DedupGroup.confidence >= 0.9)) or 0
     if dedup_pending and not force:
         raise HTTPException(409, f"仍有 {dedup_pending} 组重复候选待审核")
     if not issue.overview and issue.number != 24:

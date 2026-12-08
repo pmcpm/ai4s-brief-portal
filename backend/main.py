@@ -11,8 +11,13 @@ from .db import init_db
 from .routers import admin, public
 from .dataip.router import public_router as dataip_public, admin_router as dataip_admin
 
-app = FastAPI(title="科学基础大模型技术动向简报展示平台", version="1.0.0")
+from .mcp import mcp_router, self_service_router as mcp_self_service, admin_router as mcp_admin
+
+app = FastAPI(title="AI4Science技术动向简报展示平台", version="1.0.0")
 app.include_router(public.router)
+app.include_router(mcp_router)
+app.include_router(mcp_self_service)
+app.include_router(mcp_admin)
 app.include_router(dataip_public)
 app.include_router(dataip_admin)
 app.include_router(admin.router)

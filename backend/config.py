@@ -20,6 +20,7 @@ class Settings:
     feishu_app_secret: str = os.getenv("FEISHU_APP_SECRET", "")
     feishu_app_token: str = os.getenv("FEISHU_BITABLE_APP_TOKEN", "")
     feishu_table_id: str = os.getenv("FEISHU_BITABLE_TABLE_ID", "")
+    feishu_wechat_contributor: str = os.getenv("FEISHU_WECHAT_CONTRIBUTOR", "")
     admin_username: str = os.getenv("ADMIN_USERNAME", "admin")
     admin_password_hash: str = os.getenv("ADMIN_PASSWORD_HASH", "")
     session_secret: str = os.getenv("SESSION_SECRET", "")
@@ -45,6 +46,10 @@ class Settings:
     )
     xelatex_path: str = os.getenv("XELATEX_PATH", "xelatex")
     public_base_url: str = os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8020")
+    mcp_public_endpoint_url: str = os.getenv(
+        "MCP_PUBLIC_ENDPOINT_URL",
+        os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8020").rstrip("/") + "/mcp",
+    )
     data_dir: Path = Path(os.getenv("DATA_DIR", str(ROOT / "data"))).resolve()
 
     @property

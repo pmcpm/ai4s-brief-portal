@@ -24,6 +24,7 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False
 
 
 def init_db() -> None:
+    from .mcp import models as _mcp_models  # noqa: F401
     from . import models  # noqa: F401
     Base.metadata.create_all(engine)
     # create_all does not add columns to an existing installation. Keep this

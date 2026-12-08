@@ -2,7 +2,8 @@
   <header class="topbar">
     <div class="brand"><span class="logo">AI</span><span>AI4Science技术动向监测</span></div>
     <div class="download-actions">
-      <router-link class="button light" to="/data-ip">数据知识产权</router-link>
+      <router-link class="button nav-primary" to="/data-ip">数据知识产权</router-link>
+      <router-link class="button nav-primary" to="/mcp-key">MCP</router-link>
       <a v-if="data?.source_document_url && data.number !== 24" class="button light" :href="data.source_document_url">下载原 DOCX</a>
       <a v-if="data?.pdf_url" class="button light" :href="publicUrl(data.pdf_url)">下载 PDF</a>
     </div>
@@ -36,7 +37,7 @@
     </aside>
     <main>
       <section class="hero">
-        <h1>科学基础大模型技术动向简报（第{{ data.number }}期）</h1>
+        <h1>AI4Science技术动向简报（第{{ data.number }}期）</h1>
         <p class="muted">{{ data.display_date_text || `${data.period_start} — ${data.period_end}` }}</p>
         <div class="metrics">
           <div class="metric"><div class="muted">动态收录</div><b>{{ data.total }}</b> 条</div>
@@ -99,7 +100,7 @@ let targetTimer: number | undefined
 const categories = computed<string[]>(() => data.value?.category_order || Object.keys(data.value?.categories || {}))
 const overviewParagraphs = computed(() => (data.value?.overview || '本期概述待补充。').split(/\n+/).map((value:string)=>value.trim()).filter(Boolean))
 const contentParagraphs = (value:string) => (value || '').split(/\n+/).map(text=>text.trim()).filter(Boolean)
-const defaultIntro = '《科学基础大模型技术动向简报》面向科学基础大模型领域，开展相关信息扫描、跟踪和监测。'
+const defaultIntro = '《AI4Science技术动向简报》面向AI4Science领域，开展相关信息扫描、跟踪和监测。'
 const defaultStatement = '所刊载文字、图片均编辑自公开信息，仅用于信息传递。'
 const sectionNumber = (value: number) => String(value).padStart(2, '0')
 const imageAttachments = (item: any) => item.attachments.filter((x: any) => x.mime_type.startsWith('image/'))

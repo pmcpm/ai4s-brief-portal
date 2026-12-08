@@ -380,3 +380,95 @@ CREATE INDEX ix_wechat_import_candidates_feishu_record_id ON wechat_import_candi
 CREATE INDEX ix_wechat_import_candidates_status ON wechat_import_candidates (status);
 CREATE INDEX ix_dedup_members_group_id ON dedup_members (group_id);
 CREATE INDEX ix_dedup_members_item_id ON dedup_members (item_id);
+
+-- MCP settings, audit records, and per-key workspace state.
+
+CREATE TABLE mcp_audit_logs (
+	id INTEGER NOT NULL AUTO_INCREMENT,
+	token_id INTEGER,
+	owner_name VARCHAR(128) NOT NULL,
+	method VARCHAR(64) NOT NULL,
+	tool_name VARCHAR(128) NOT NULL,
+	args_summary TEXT NOT NULL,
+	status VARCHAR(24) NOT NULL,
+	duration_ms INTEGER NOT NULL,
+	client_ip VARCHAR(64) NOT NULL,
+	error_message TEXT NOT NULL,
+	created_at DATETIME NOT NULL,
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_mcp_audit_logs_created_at ON mcp_audit_logs (created_at);
+
+CREATE INDEX ix_mcp_audit_logs_status ON mcp_audit_logs (status);
+
+CREATE INDEX ix_mcp_audit_logs_token_id ON mcp_audit_logs (token_id);
+
+CREATE INDEX ix_mcp_audit_logs_tool_name ON mcp_audit_logs (tool_name);
+
+CREATE TABLE mcp_settings (
+	id INTEGER NOT NULL,
+	self_service_enabled BOOL NOT NULL,
+	passcode_hash VARCHAR(255) NOT NULL,
+	rate_limit_per_min INTEGER NOT NULL,
+	public_endpoint_url VARCHAR(500) NOT NULL,
+	updated_at DATETIME NOT NULL,
+	PRIMARY KEY (id)
+);
+
+CREATE TABLE mcp_sql_bookmarks (
+	id INTEGER NOT NULL AUTO_INCREMENT,
+	token_id INTEGER NOT NULL,
+	name VARCHAR(128) NOT NULL,
+	sql_text TEXT NOT NULL,
+	description VARCHAR(500) NOT NULL,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_mcp_sql_bookmarks_created_at ON mcp_sql_bookmarks (created_at);
+
+CREATE INDEX ix_mcp_sql_bookmarks_token_id ON mcp_sql_bookmarks (token_id);
+
+CREATE TABLE mcp_tokens (
+	id INTEGER NOT NULL AUTO_INCREMENT,
+	token_hash VARCHAR(64) NOT NULL,
+	token_prefix VARCHAR(24) NOT NULL,
+	owner_name VARCHAR(128) NOT NULL,
+	note VARCHAR(255) NOT NULL,
+	source VARCHAR(24) NOT NULL,
+	status VARCHAR(20) NOT NULL,
+	call_count INTEGER NOT NULL,
+	last_used_at DATETIME,
+	created_ip VARCHAR(64) NOT NULL,
+	created_at DATETIME NOT NULL,
+	revoked_at DATETIME,
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_mcp_tokens_owner_name ON mcp_tokens (owner_name);
+
+CREATE INDEX ix_mcp_tokens_status ON mcp_tokens (status);
+
+CREATE UNIQUE INDEX ix_mcp_tokens_token_hash ON mcp_tokens (token_hash);
+
+CREATE TABLE mcp_user_bookmarks (
+	id INTEGER NOT NULL AUTO_INCREMENT,
+	token_id INTEGER NOT NULL,
+	item_type VARCHAR(24) NOT NULL,
+	ref_id INTEGER NOT NULL,
+	title VARCHAR(500) NOT NULL,
+	subtitle VARCHAR(500) NOT NULL,
+	meta_json TEXT NOT NULL,
+	note VARCHAR(500) NOT NULL,
+	created_at DATETIME NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_mcp_bookmark_token_item UNIQUE (token_id, item_type, ref_id)
+);
+
+CREATE INDEX ix_mcp_user_bookmarks_created_at ON mcp_user_bookmarks (created_at);
+
+CREATE INDEX ix_mcp_user_bookmarks_item_type ON mcp_user_bookmarks (item_type);
+
+CREATE INDEX ix_mcp_user_bookmarks_token_id ON mcp_user_bookmarks (token_id);

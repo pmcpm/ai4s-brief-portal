@@ -14,3 +14,5 @@ lxml==5.3.2
 PyYAML==6.0.2
 numpy==2.0.2
 openpyxl==3.1.5
+pypdf==6.19.0
+sqlglot==30.38.0

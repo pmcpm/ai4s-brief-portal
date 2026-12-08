@@ -150,7 +150,7 @@ def _cover(issue: Issue, highlights: list[IssueHighlight]) -> str:
     \vspace*{{1.0cm}}
 
     % 封面主标题：华文行楷、红色、加粗
-    {{\hwxk\bfseries\color{{TitleRed}}\fontsize{{32pt}}{{32pt}}\selectfont 科学基础大模型技术动向简报 \par}}
+    {{\hwxk\bfseries\color{{TitleRed}}\fontsize{{32pt}}{{32pt}}\selectfont AI4Science技术动向简报 \par}}
 
     \vspace{{0.5cm}}
 
@@ -205,8 +205,8 @@ def _section(category: str, items: list[BriefItem], image_dir: Path | None = Non
 
 
 def _back_page(issue: Issue) -> str:
-    intro = latex_escape(issue.product_intro) if issue.product_intro else "《科学基础大模型技术动向简报》主要面向科学基础大模型领域，开展相关信息扫描、跟踪和监测。"
-    statement = latex_escape(issue.product_statement) if issue.product_statement else "《科学基础大模型技术动向简报》所刊载文字、图片均编辑自公开信息，仅用于信息传递。"
+    intro = latex_escape(issue.product_intro) if issue.product_intro else "《AI4Science技术动向简报》主要面向 AI for Science 领域，开展相关信息扫描、跟踪和监测。"
+    statement = latex_escape(issue.product_statement) if issue.product_statement else "《AI4Science技术动向简报》所刊载文字、图片均编辑自公开信息，仅用于信息传递。"
     contacts = editorial_contacts(issue)
     width = "0.45" if len(contacts) > 1 else "0.95"
     contact_blocks = "\n\\hfill\n".join(
@@ -332,7 +332,7 @@ def generate_pdf(db: Session, issue: Issue) -> Path:
                 output = (result.stdout + "\n" + result.stderr)[-6000:]
                 raise RuntimeError("XeLaTeX 编译失败：\n" + output)
 
-        target = settings.pdf_dir / f"科学基础大模型技术动向简报-第{issue.number}期.pdf"
+        target = settings.pdf_dir / f"AI4Science技术动向简报-第{issue.number}期.pdf"
         temporary_target = target.with_name(target.name + f".tmp-{os.getpid()}-{threading.get_ident()}")
         shutil.copy2(work / f"issue-{issue.number}.pdf", temporary_target)
         os.replace(temporary_target, target)
